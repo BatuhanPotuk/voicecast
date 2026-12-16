@@ -16,5 +16,6 @@ transformers>=4.45
 hyperpyyaml>=1.2
 ruamel.yaml<0.19
 sentencepiece>=0.2
+yt-dlp>=2025.1
 # Install separately, without their dependencies (they would conflict with numpy/torch/huggingface-hub):
 #   uv pip install --no-deps clearvoice==0.1.2 speechbrain>=1.1

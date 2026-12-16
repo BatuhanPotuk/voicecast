@@ -1,29 +1,39 @@
 <script lang="ts">
-  // Picks the part of a fresh import that the analysis should cover.
+  // Picks the part of a fresh import (or a streamed YouTube video via the
+  // official YouTube IFrame Player API) that the analysis should cover.
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import Waveform from "./Waveform.svelte";
   import { clock } from "./app.svelte";
   import { t } from "./i18n.svelte";
+  import { PLAYBACK_RATES } from "./player.svelte";
+  import { loadYouTubeIFrameAPI, type YTPlayer } from "./youtubePlayer";
 
   let {
-    src,
+    src = "",
+    youtubeId = "",
     duration,
     initial,
     onpick,
     oncancel,
+    onmetadata,
   }: {
-    src: string; // playable URL of the whole file (mp4/mov or wav)
+    src?: string; // playable URL of the whole file (mp4/mov or wav)
+    youtubeId?: string; // when set, plays directly via YouTube IFrame Player API without downloading
     duration: number; // length of the whole file, seconds
     initial: { start: number; end: number } | null; // current choice, null = whole file
     onpick: (start: number, end: number) => void;
     oncancel: (() => void) | null;
+    onmetadata?: (meta: { title?: string; duration?: number }) => void;
   } = $props();
 
   const MIN = 0.3; // the shortest range worth analysing, seconds
   const STEP = 0.05; // the handles snap to this grid
 
   let el = $state<HTMLVideoElement | null>(null);
+  let ytHost = $state<HTMLDivElement | null>(null);
+  let ytPlayer = $state.raw<YTPlayer | null>(null);
+  let ytError = $state("");
   let bar = $state<HTMLDivElement | null>(null);
 
   let total = $state(untrack(() => Math.max(0, duration)));
@@ -33,6 +43,7 @@
 
   let time = $state(0);
   let playing = $state(false);
+  let rate = $state(1);
   let listening = $state(false); // "Aralığı dinlet" plays up to `end`, then stops
   let drag = $state<"" | "start" | "end">("");
 
@@ -40,7 +51,8 @@
   let startText = $state(untrack(() => clock(start)));
   let endText = $state(untrack(() => clock(end)));
 
-  const audio = $derived(/\.wav(?:[?#].*)?$/i.test(src));
+  const isYouTube = $derived(!!youtubeId);
+  const audio = $derived(!isYouTube && /\.wav(?:[?#].*)?$/i.test(src));
   const ready = $derived(total > MIN);
   const span = $derived(Math.max(0, end - start));
 
@@ -62,9 +74,9 @@
   if (untrack(() => total) > 0) untrack(() => settle(total, initial === null));
 
   /** The prop can arrive before the metadata; the file's own length then fills it in. */
-  function measure() {
+  function measure(measuredDuration?: number) {
     if (sized) return;
-    const found = duration > 0 ? duration : (el?.duration ?? 0);
+    const found = duration > 0 ? duration : (measuredDuration ?? el?.duration ?? 0);
     if (!Number.isFinite(found) || found <= 0) return;
     sized = true;
     settle(found, initial === null);
@@ -78,13 +90,42 @@
     end = clamp(snap(value), Math.min(start + MIN, total), total);
   }
 
+  function applyRate(next: number) {
+    rate = next;
+    if (isYouTube) {
+      ytPlayer?.setPlaybackRate?.(next);
+    } else if (el) {
+      el.playbackRate = next;
+    }
+  }
+
   function play() {
+    if (isYouTube) {
+      ytPlayer?.setPlaybackRate?.(rate);
+      ytPlayer?.playVideo();
+      return;
+    }
     const video = el;
     if (!video) return;
+    video.playbackRate = rate;
     void video.play().catch(() => (playing = false));
   }
 
+  function pause() {
+    if (isYouTube) {
+      ytPlayer?.pauseVideo();
+      return;
+    }
+    el?.pause();
+  }
+
   function toggle() {
+    if (isYouTube) {
+      if (!ytPlayer) return;
+      if (playing) pause();
+      else play();
+      return;
+    }
     if (!el) return;
     if (el.paused) play();
     else el.pause();
@@ -106,6 +147,16 @@
 
   /** Keeps the playhead and the picture in step, and ends a range preview. */
   function progressed() {
+    if (isYouTube) {
+      if (!ytPlayer) return;
+      const current = ytPlayer.getCurrentTime();
+      if (Number.isFinite(current)) time = current;
+      if (listening && time >= end) {
+        listening = false;
+        ytPlayer.pauseVideo();
+      }
+      return;
+    }
     const video = el;
     if (!video) return;
     time = video.currentTime;
@@ -116,7 +167,16 @@
   }
 
   function listenRange() {
-    if (!el || !ready) return;
+    if (!ready) return;
+    if (isYouTube) {
+      if (!ytPlayer) return;
+      listening = true;
+      ytPlayer.seekTo(start, true);
+      time = start;
+      ytPlayer.playVideo();
+      return;
+    }
+    if (!el) return;
     listening = true;
     el.currentTime = start;
     time = start;
@@ -129,9 +189,17 @@
   }
 
   function seekTo(seconds: number) {
-    const video = el;
-    if (!video || !(total > 0)) return;
+    if (!(total > 0)) return;
     const at = clamp(seconds, 0, Math.max(0, total - 0.02));
+    if (isYouTube) {
+      if (!ytPlayer) return;
+      ytPlayer.seekTo(at, true);
+      time = at;
+      listening = false;
+      return;
+    }
+    const video = el;
+    if (!video) return;
     video.currentTime = at;
     time = at;
     listening = false;
@@ -212,10 +280,97 @@
     event.preventDefault();
   }
 
+  // Mount the official YouTube IFrame Player when previewing a YouTube video.
+  $effect(() => {
+    const vid = youtubeId;
+    const host = ytHost;
+    if (!vid || !host) return;
+    let cancelled = false;
+    let created: YTPlayer | null = null;
+    ytError = "";
+
+    const mountNode = document.createElement("div");
+    host.replaceChildren(mountNode);
+
+    loadYouTubeIFrameAPI()
+      .then((YT) => {
+        if (cancelled) return;
+        const playerVars: Record<string, string | number> = {
+          rel: 0,
+          playsinline: 1,
+          enablejsapi: 1,
+          modestbranding: 1,
+        };
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+          playerVars.origin = window.location.origin;
+        }
+        const syncMeta = (target: YTPlayer) => {
+          const d = target.getDuration();
+          const info = target.getVideoData?.();
+          const title = info?.title?.trim() || undefined;
+          if (Number.isFinite(d) && d > 0) measure(d);
+          if (title || (Number.isFinite(d) && d > 0)) {
+            onmetadata?.({ title, duration: Number.isFinite(d) && d > 0 ? d : undefined });
+          }
+        };
+        created = new YT.Player(mountNode, {
+          videoId: vid,
+          width: "100%",
+          height: "100%",
+          playerVars,
+          events: {
+            onReady: (ev) => {
+              if (cancelled) return;
+              ytPlayer = ev.target;
+              if (rate !== 1) ev.target.setPlaybackRate?.(rate);
+              syncMeta(ev.target);
+            },
+            onStateChange: (ev) => {
+              if (cancelled) return;
+              syncMeta(ev.target);
+              if (ev.data === 1) started();
+              else if (ev.data === 2) stopped();
+              else if (ev.data === 0) ended();
+            },
+            onError: (ev) => {
+              if (cancelled) return;
+              if (ev.data === 101 || ev.data === 150) {
+                ytError = t(
+                  "The video owner disabled embedded playback on YouTube. You can still choose a range and analyze it.",
+                  "Video sahibi YouTube'da gömülü oynatmayı kapatmış. Yine de aralık seçip analiz edebilirsiniz.",
+                );
+              } else {
+                ytError = t(
+                  `YouTube player could not load this video (code ${ev.data}).`,
+                  `YouTube oynatıcısı bu videoyu yükleyemedi (kod ${ev.data}).`,
+                );
+              }
+            },
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          ytError = t("YouTube IFrame Player API could not be loaded.", "YouTube IFrame Player API yüklenemedi.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      ytPlayer = null;
+      playing = false;
+      listening = false;
+      try {
+        created?.destroy();
+      } catch {}
+      host.replaceChildren();
+    };
+  });
+
   // `timeupdate` alone is coarse; a short tick keeps the playhead smooth.
   $effect(() => {
     if (!playing) return;
-    const id = setInterval(progressed, 30);
+    const id = setInterval(progressed, isYouTube ? 60 : 30);
     return () => clearInterval(id);
   });
 
@@ -241,27 +396,43 @@
       <h1>{t("Which range will you analyze?", "Hangi aralığı analiz edeceksiniz?")}</h1>
       <p class="dim">
         {t("If you do not choose a range, the whole file is analyzed.", "Aralık seçmezseniz dosyanın tamamı analiz edilir.")}
-        {t("File length", "Dosya uzunluğu")} <span class="num">{clock(total)}</span>.
+        {t("Length", "Uzunluk")} <span class="num">{clock(total)}</span>.
+        {#if isYouTube}
+          {t("Streaming directly via YouTube — nothing is downloaded until you analyze.", "Doğrudan YouTube üzerinden oynatılıyor — analiz edene kadar bilgisayara indirilmez.")}
+        {/if}
       </p>
     </header>
 
     <div class="screen" class:audio>
-      <!-- svelte-ignore a11y_media_has_caption -->
-      <video
-        bind:this={el}
-        {src}
-        playsinline
-        preload="auto"
-        onplay={started}
-        onpause={stopped}
-        ontimeupdate={progressed}
-        onended={ended}
-        onloadedmetadata={measure}
-        ondurationchange={measure}
-        onclick={toggle}
-      ></video>
-      {#if audio}
-        <div class="wave"><Waveform url={src} height={90} color="#f5b942" /></div>
+      {#if isYouTube}
+        <div class="yt-frame" bind:this={ytHost}></div>
+        {#if ytError}
+          <div class="yt-error">
+            <Icon name="warning-circle" size={20} />
+            <span>{ytError}</span>
+          </div>
+        {/if}
+      {:else}
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video
+          bind:this={el}
+          {src}
+          playsinline
+          preload="auto"
+          onplay={started}
+          onpause={stopped}
+          ontimeupdate={progressed}
+          onended={ended}
+          onloadedmetadata={() => {
+            if (el) el.playbackRate = rate;
+            measure();
+          }}
+          ondurationchange={() => measure()}
+          onclick={toggle}
+        ></video>
+        {#if audio}
+          <div class="wave"><Waveform url={src} height={90} color="#f5b942" /></div>
+        {/if}
       {/if}
     </div>
 
@@ -273,6 +444,17 @@
         <Icon name="headphones" />{t("Listen to range", "Aralığı dinlet")}
       </button>
       <button class="quiet" onclick={selectAll} disabled={!ready}>{t("Select all", "Tümünü seç")}</button>
+      <select
+        class="speed num"
+        value={rate}
+        onchange={(e) => applyRate(Number(e.currentTarget.value))}
+        title={t("Playback speed", "Yürütme hızı")}
+        aria-label={t("Playback speed", "Yürütme hızı")}
+      >
+        {#each PLAYBACK_RATES as r (r)}
+          <option value={r}>{r}×</option>
+        {/each}
+      </select>
       <span class="num readout">{clock(time)} / {clock(total)}</span>
     </div>
 
@@ -370,10 +552,25 @@
   .screen { position: relative; flex: none; height: clamp(160px, 38vh, 360px); border-radius: 10px; overflow: hidden; background: #000; }
   .screen.audio { height: 120px; min-height: 120px; background: var(--panel); }
   video { width: 100%; height: 100%; display: block; object-fit: contain; }
+  .yt-frame { width: 100%; height: 100%; }
+  .yt-frame :global(iframe) { width: 100%; height: 100%; border: 0; display: block; }
+  .yt-error {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 20px;
+    background: rgba(15, 17, 26, 0.9);
+    color: var(--lamp);
+    text-align: center;
+  }
   .audio video { display: none; }
   .wave { padding: 14px 16px; }
 
   .readout { margin-left: auto; font: 600 15px var(--narrow); }
+  .speed { width: auto; padding: 0 8px; font-weight: 600; }
 
   .bar { position: relative; flex: none; height: 46px; }
   button.track {

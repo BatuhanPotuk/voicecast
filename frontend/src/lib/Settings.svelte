@@ -164,6 +164,27 @@
         </section>
 
         <section>
+          <h2 class="row"><Icon name="link" />{t("YouTube Data API v3", "YouTube Data API v3")}</h2>
+          <div class="fields">
+            <label for="s-yt-key">{t("YouTube API key", "YouTube API anahtarı")}</label>
+            <input
+              id="s-yt-key"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="AIzaSy..."
+              bind:value={settings.youtubeApiKey}
+            />
+          </div>
+          <p class="dim">
+            {t(
+              "Used to search YouTube and load video titles, channels and thumbnails from Google's YouTube Data API v3.",
+              "YouTube'da arama yapmak ve Google YouTube Data API v3 üzerinden başlık, kanal ve kapak bilgilerini almak için kullanılır.",
+            )}
+          </p>
+        </section>
+
+        <section>
           <button onclick={addFolder}><Icon name="folder-simple" />{t("Add model from folder", "Klasörden model ekle")}</button>
           {#each settings.modelFolders ?? [] as folder (folder)}
             <div class="row">
@@ -213,6 +234,24 @@
               "Kapalıyken uzak ve kısık sesler de yazıya dökülür. Sessiz yerlerde uydurma metin çıkarsa açın.",
             )}
           </p>
+          <div class="fields">
+            <label for="s-media-api">{t("Custom download API", "Özel indirme API'si")}</label>
+            <input
+              id="s-media-api"
+              type="url"
+              spellcheck="false"
+              placeholder={t("Optional (default: built-in yt-dlp)", "İsteğe bağlı (varsayılan: yerel yt-dlp)")}
+              bind:value={settings.mediaApiUrl}
+            />
+            <label for="s-media-key">{t("Download API key", "İndirme API anahtarı")}</label>
+            <input
+              id="s-media-key"
+              type="password"
+              autocomplete="off"
+              placeholder={t("Optional", "İsteğe bağlı")}
+              bind:value={settings.mediaApiKey}
+            />
+          </div>
           <button onclick={reset}>{t("Reset to defaults", "Varsayılanlara dön")}</button>
           </div>
         </details>

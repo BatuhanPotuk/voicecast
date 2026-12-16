@@ -1,15 +1,18 @@
 <script lang="ts">
+  import type { YouTubeVideo } from "../../bindings/voicecast/internal/studio";
   import Icon from "./Icon.svelte";
   import { Service, app, asProject, clock, errorText, notify, run } from "./app.svelte";
   import { LANGUAGES, languageLabel, type LocalModel } from "./models";
   import { t } from "./i18n.svelte";
 
   let {
+    youtube = null,
     range,
     onback,
     oncancel,
     ondone,
   }: {
+    youtube?: YouTubeVideo | null;
     range: { start: number; end: number } | null; // the part the picker confirmed
     onback: () => void;
     oncancel: (() => void) | null;
@@ -21,14 +24,15 @@
   let model = $state("");
   let models = $state<LocalModel[]>([]);
 
-  const total = $derived(app.project!.sourceDuration || app.project!.duration);
+  const total = $derived(app.project ? app.project.sourceDuration || app.project.duration : (youtube?.duration ?? 0));
+  const title = $derived(app.project?.name ?? youtube?.title ?? "");
   // A fresh import has no video for the analysis yet, only the copy to pick from.
-  const hasVideo = $derived(!!(app.project!.video || app.project!.preview));
+  const hasVideo = $derived(youtube ? true : !!(app.project?.video || app.project?.preview));
   // The part this run covers: the picker's choice, else what the project already had.
   const part = $derived(
     range ?? {
-      start: app.project!.rangeStart ?? 0,
-      end: app.project!.rangeEnd > 0 ? app.project!.rangeEnd : total,
+      start: app.project?.rangeStart ?? 0,
+      end: app.project && app.project.rangeEnd > 0 ? app.project.rangeEnd : total,
     },
   );
   const whole = $derived(part.start <= 0.05 && part.end >= total - 0.05);
@@ -64,7 +68,17 @@
   async function analyze() {
     const project = await run(
       t("Starting analysis", "Analiz başlıyor"),
-      () => Service.Analyze(app.project!.id, speakers, language, model, part.start, part.end),
+      async () => {
+        let target = app.project;
+        if (!target && youtube) {
+          const imported = await Service.ImportURL(youtube.url);
+          if (!imported) return null;
+          target = asProject(imported);
+          app.project = target;
+        }
+        if (!target) return null;
+        return Service.Analyze(target.id, speakers, language, model, part.start, part.end);
+      },
       true,
     );
     if (project) {
@@ -77,7 +91,7 @@
 <div class="setup">
   <div class="box">
     <Icon name={hasVideo ? "file-video" : "file-audio"} size={34} />
-    <h1 class="ellipsis">{app.project!.name}</h1>
+    <h1 class="ellipsis">{title}</h1>
     <p class="dim">
       {sentence}
       {t(
@@ -121,7 +135,7 @@
       >
     </div>
 
-    {#if app.project!.analyzed}
+    {#if app.project?.analyzed}
       <p class="warn row">
         <Icon name="warning-circle" />{t(
           "Re-analyzing deletes all recordings and edits in this project.",
@@ -133,7 +147,7 @@
     <div class="row">
       {#if oncancel}<button onclick={oncancel}>{t("Cancel", "Vazgeç")}</button>{/if}
       <button class="primary grow" onclick={analyze}>
-        <Icon name="waveform" />{app.project!.analyzed
+        <Icon name="waveform" />{app.project?.analyzed
           ? t("Delete and analyze again", "Sil ve yeniden analiz et")
           : t("Analyze", "Analiz et")}
       </button>

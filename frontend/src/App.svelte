@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Events } from "@wailsio/runtime";
+  import type { YouTubeVideo } from "../bindings/voicecast/internal/studio";
   import Home from "./lib/Home.svelte";
   import Icon from "./lib/Icon.svelte";
   import RangePick from "./lib/RangePick.svelte";
@@ -17,10 +18,14 @@
   let reanalyzing = $state(false);
   let repicking = $state(false); // "Aralığı değiştir" was pressed
   let range = $state<{ start: number; end: number } | null>(null); // the part the user confirmed
+  let ytDraft = $state<YouTubeVideo | null>(null); // YouTube video being previewed via IFrame API (not downloaded)
 
+  const hasSession = $derived(!!app.project || !!ytDraft);
   const unanalyzed = $derived(!!app.project && !app.project.analyzed);
   // The picker comes before any analysis, and whenever the user asks for another part.
-  const picking = $derived(!!app.project && (repicking || (unanalyzed && !range)) && !app.busy);
+  const picking = $derived(
+    ((!!ytDraft && !app.project && !range) || (!!app.project && (repicking || (unanalyzed && !range)))) && !app.busy,
+  );
   const inStudio = $derived(!!app.project?.analyzed && !reanalyzing && !picking);
   const monitors = $derived<{ id: Monitor; label: string; icon: "film-strip" | "music-notes" | "user-sound" }[]>([
     { id: "original", label: t("Original", "Orijinal"), icon: "film-strip" },
@@ -47,12 +52,35 @@
   async function importFile(path: string) {
     const project = await run(t("Preparing file", "Dosya hazırlanıyor"), () => Service.ImportMedia(path));
     if (project) {
+      ytDraft = null;
       app.moving = "";
       reanalyzing = false;
       repicking = false;
       range = null;
       app.project = asProject(project);
     }
+  }
+
+  async function importURL(url: string) {
+    const project = await run(t("Fetching video", "Video getiriliyor"), () => Service.ImportURL(url), true);
+    if (project) {
+      ytDraft = null;
+      app.moving = "";
+      reanalyzing = false;
+      repicking = false;
+      range = null;
+      app.project = asProject(project);
+    }
+  }
+
+  /** Opens a YouTube video directly in the IFrame player without downloading anything. */
+  function previewYouTube(video: YouTubeVideo) {
+    app.project = null;
+    app.moving = "";
+    reanalyzing = false;
+    repicking = false;
+    range = null;
+    ytDraft = video;
   }
 
   /** A project zip opens straight into the studio; anything else is a new file to analyze. */
@@ -77,6 +105,7 @@
 
   function close() {
     app.project = null;
+    ytDraft = null;
     app.moving = "";
     reanalyzing = false;
     repicking = false;
@@ -101,7 +130,7 @@
     });
     // Dropped files are only accepted on the start screen.
     const offDrop = Events.On("file-dropped", (event: any) => {
-      if (!app.project) openPath(event.data);
+      if (!app.project && !ytDraft) openPath(event.data);
     });
     return () => {
       offProgress();
@@ -112,9 +141,9 @@
 
 <div class="window">
   <header>
-    {#if app.project}
+    {#if hasSession}
       <button class="quiet" onclick={close}><Icon name="caret-left" />{t("Projects", "Projeler")}</button>
-      <span class="title ellipsis">{app.project.name}</span>
+      <span class="title ellipsis">{app.project?.name ?? ytDraft?.title}</span>
       {#if inStudio && partLabel}
         <span class="dim num range" title={t("Analyzed range", "Analiz edilen aralık")}>{partLabel}</span>
       {/if}
@@ -148,27 +177,52 @@
     </button>
   </header>
 
-  {#if !app.project}
-    <Home onimport={openPath} />
+  {#if !hasSession}
+    <Home onimport={openPath} onimporturl={importURL} onpreviewyoutube={previewYouTube} />
   {:else if picking}
-    <RangePick
-      src={media(app.project.preview || app.project.video || (app.project.analyzed ? "audio.wav" : "source.wav"))}
-      duration={app.project.sourceDuration || app.project.duration}
-      initial={range ?? partOf(app.project)}
-      onpick={(start, end) => {
-        range = { start, end };
-        repicking = false;
-      }}
-      oncancel={reanalyzing || app.project.analyzed ? () => (repicking = false) : close}
-    />
+    {#if ytDraft && !app.project}
+      <RangePick
+        youtubeId={ytDraft.id}
+        duration={ytDraft.duration}
+        initial={range}
+        onmetadata={({ title, duration }) => {
+          if (!ytDraft) return;
+          if (title && title !== ytDraft.title) ytDraft = { ...ytDraft, title };
+          if (duration && duration > 0 && ytDraft.duration <= 0) ytDraft = { ...ytDraft, duration };
+        }}
+        onpick={(start, end) => {
+          range = { start, end };
+          repicking = false;
+        }}
+        oncancel={close}
+      />
+    {:else if app.project}
+      <RangePick
+        src={media(app.project.preview || app.project.video || (app.project.analyzed ? "audio.wav" : "source.wav"))}
+        duration={app.project.sourceDuration || app.project.duration}
+        initial={range ?? partOf(app.project)}
+        onpick={(start, end) => {
+          range = { start, end };
+          repicking = false;
+        }}
+        oncancel={reanalyzing || app.project.analyzed ? () => (repicking = false) : close}
+      />
+    {/if}
   {:else if !inStudio}
     <Setup
+      youtube={ytDraft}
       range={range}
-      onback={() => (repicking = true)}
+      onback={() => {
+        if (ytDraft && !app.project) range = null;
+        else repicking = true;
+      }}
       oncancel={reanalyzing ? () => (reanalyzing = false) : null}
-      ondone={() => (reanalyzing = false)}
+      ondone={() => {
+        ytDraft = null;
+        reanalyzing = false;
+      }}
     />
-  {:else}
+  {:else if app.project}
     {#key app.project.id}
       <Studio onreanalyze={() => (reanalyzing = true)} />
     {/key}

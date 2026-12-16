@@ -30,6 +30,13 @@ type Settings struct {
 
 	// Compute device: "auto", "cuda", "mps", or "cpu".
 	Device string `json:"device"`
+
+	// Google YouTube Data API v3 key for searching and reading YouTube video info.
+	YouTubeAPIKey string `json:"youtubeApiKey"`
+
+	// Optional external HTTP API for fetching video/audio from web links (e.g. YouTube).
+	MediaAPIURL string `json:"mediaApiUrl"`
+	MediaAPIKey string `json:"mediaApiKey"`
 }
 
 // defaultThreshold returns the recommended cosine clustering threshold for an embedding model.
@@ -96,7 +103,17 @@ func (s Settings) clean() Settings {
 	default:
 		s.Device = "auto"
 	}
+	s.YouTubeAPIKey = strings.TrimSpace(s.YouTubeAPIKey)
+	s.MediaAPIURL = strings.TrimSpace(s.MediaAPIURL)
+	s.MediaAPIKey = strings.TrimSpace(s.MediaAPIKey)
 	return s
+}
+
+func (s Settings) youtubeKey() string {
+	if k := strings.TrimSpace(s.YouTubeAPIKey); k != "" {
+		return k
+	}
+	return strings.TrimSpace(os.Getenv("YOUTUBE_API_KEY"))
 }
 
 // diarize is the part of the settings the engine needs to find characters.

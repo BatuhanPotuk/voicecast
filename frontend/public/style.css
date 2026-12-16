@@ -52,7 +52,7 @@ button.quiet:hover:not(:disabled) { color: var(--ink); background: var(--raised)
 button.icon { width: 32px; padding: 0; flex: none; }
 button.danger { background: var(--rec); border-color: var(--rec); color: #fff; }
 
-select, input[type="text"], textarea {
+select, input[type="text"], input[type="url"], input[type="password"], textarea {
   height: 32px;
   min-width: 0;
   padding: 0 10px;

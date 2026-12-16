@@ -8,7 +8,7 @@
   import Waveform from "./Waveform.svelte";
   import { app, character, clock, media } from "./app.svelte";
   import { t } from "./i18n.svelte";
-  import { player } from "./player.svelte";
+  import { PLAYBACK_RATES, player } from "./player.svelte";
 
   let { onreanalyze }: { onreanalyze: () => void } = $props();
 
@@ -132,6 +132,17 @@
         aria-label={t("Time", "Zaman")}
       />
       <span class="num time">{clock(player.time)} / {clock(app.project!.duration)}</span>
+      <select
+        class="speed num"
+        value={player.rate}
+        onchange={(e) => player.setRate(Number(e.currentTarget.value))}
+        title={t("Playback speed", "Yürütme hızı")}
+        aria-label={t("Playback speed", "Yürütme hızı")}
+      >
+        {#each PLAYBACK_RATES as r (r)}
+          <option value={r}>{r}×</option>
+        {/each}
+      </select>
       <button onclick={addLine} title={t("Add a line where the video is paused", "Videonun durduğu yere replik ekle")}><Icon name="plus" />{t("Add line", "Replik ekle")}</button>
     </div>
 
@@ -152,4 +163,5 @@
   .solo { position: absolute; top: 8px; left: 8px; background: rgba(27, 30, 43, 0.9); }
   .dot { width: 10px; height: 10px; border-radius: 50%; }
   .time { font-family: var(--narrow); font-size: 15px; }
+  .speed { width: auto; padding: 0 8px; font-weight: 600; }
 </style>

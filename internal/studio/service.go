@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -35,6 +36,9 @@ type Service struct {
 	mediaBase string
 	closeHTTP func()
 	emit      func(Progress)
+
+	importMu     sync.Mutex
+	cancelImport context.CancelFunc
 }
 
 // findHome locates the folder with the Python engine.
@@ -97,6 +101,7 @@ func (s *Service) init(dataDir, home string) error {
 
 // ServiceShutdown stops the engine and the media server.
 func (s *Service) ServiceShutdown() error {
+	s.abortImport()
 	s.engine.stop()
 	if s.closeHTTP != nil {
 		s.closeHTTP()
@@ -166,8 +171,26 @@ func (s *Service) AddModelFolder() (string, error) {
 	return folder, nil
 }
 
-// Cancel stops the running engine job.
-func (s *Service) Cancel() { s.engine.stop() }
+// Cancel stops the running engine job or active URL download.
+func (s *Service) Cancel() {
+	s.abortImport()
+	s.engine.stop()
+}
+
+func (s *Service) setImportCancel(cancel context.CancelFunc) {
+	s.importMu.Lock()
+	s.cancelImport = cancel
+	s.importMu.Unlock()
+}
+
+func (s *Service) abortImport() {
+	s.importMu.Lock()
+	cancel := s.cancelImport
+	s.importMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
 
 // ListProjects returns saved projects, newest first.
 func (s *Service) ListProjects() ([]Summary, error) { return s.store.list() }
@@ -389,6 +412,11 @@ const shortestRange = 0.5
 
 // ImportMedia copies a video or audio file into a new project.
 func (s *Service) ImportMedia(path string) (*Project, error) {
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	return s.importLocalFile(path, name, path, 0.1, 0.4)
+}
+
+func (s *Service) importLocalFile(path, name, source string, audioPct, videoPct float64) (*Project, error) {
 	info, err := probe(path)
 	if err != nil {
 		return nil, err
@@ -396,12 +424,16 @@ func (s *Service) ImportMedia(path string) (*Project, error) {
 	if !info.HasAudio {
 		return nil, errors.New(msg("this file has no audio channel", "bu dosyada ses kanalı yok"))
 	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	}
 	p := &Project{
 		ID:             newID(),
-		Name:           strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+		Name:           name,
 		CreatedAt:      time.Now().Format(time.RFC3339),
 		Duration:       info.Duration,
-		Source:         path,
+		Source:         source,
 		SourceDuration: info.Duration,
 		RangeEnd:       info.Duration,
 	}
@@ -417,14 +449,14 @@ func (s *Service) ImportMedia(path string) (*Project, error) {
 		return nil, err
 	}
 
-	s.report(msg("Preparing file", "Dosya hazırlanıyor"), 0.1)
+	s.report(msg("Preparing file", "Dosya hazırlanıyor"), audioPct)
 	if err := ffmpeg("-i", path, "-vn", "-map", "0:a:0", "-ac", "2", "-ar", "44100", filepath.Join(dir, fullAudio)); err != nil {
 		return fail(err)
 	}
 	if info.VideoCodec != "" {
 		// The window plays the whole file to choose the part from; the engine
 		// later reads only the chosen part.
-		s.report(msg("Preparing video", "Video hazırlanıyor"), 0.4)
+		s.report(msg("Preparing video", "Video hazırlanıyor"), videoPct)
 		if p.Preview, err = prepareVideo(path, dir, info.VideoCodec, "preview"); err != nil {
 			return fail(err)
 		}
