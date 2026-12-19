@@ -68,6 +68,7 @@
       start,
       end: Math.min(start + 2, duration, next?.start ?? duration),
       text: "",
+      originalText: "",
       takeId: "",
       swapped: false,
     };

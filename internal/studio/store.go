@@ -31,13 +31,14 @@ type Character struct {
 
 // Line is one spoken sentence of the script.
 type Line struct {
-	ID          string  `json:"id"`
-	CharacterID string  `json:"characterId"`
-	Start       float64 `json:"start"`
-	End         float64 `json:"end"`
-	Text        string  `json:"text"`
-	TakeID      string  `json:"takeId"`
-	Swapped     bool    `json:"swapped"` // the separated voices are exchanged here
+	ID           string  `json:"id"`
+	CharacterID  string  `json:"characterId"`
+	Start        float64 `json:"start"`
+	End          float64 `json:"end"`
+	Text         string  `json:"text"`
+	OriginalText string  `json:"originalText,omitempty"` // backed up before automatic translation
+	TakeID       string  `json:"takeId"`
+	Swapped      bool    `json:"swapped"` // the separated voices are exchanged here
 }
 
 // Edits are the non destructive changes applied to a take.

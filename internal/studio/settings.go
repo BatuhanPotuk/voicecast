@@ -34,6 +34,14 @@ type Settings struct {
 	// Automatic GitHub Releases update preference: "" (ask on first launch),
 	// "auto" (download in background & restart), "notify" (show bar only), "off".
 	AutoUpdate string `json:"autoUpdate"`
+
+	// Automatic script translation (API keys are stored separately in translate-keys.json with 0600 perms).
+	TranslateProvider    string `json:"translateProvider"`    // "google", "mymemory", "deepl", "libretranslate", "openai"
+	TranslateTarget      string `json:"translateTarget"`      // ISO language code, e.g. "tr", "en"
+	TranslateDeepLURL    string `json:"translateDeeplUrl"`    // optional custom DeepL endpoint
+	TranslateLibreURL    string `json:"translateLibreUrl"`    // LibreTranslate server URL
+	TranslateOpenAIURL   string `json:"translateOpenaiUrl"`   // OpenAI-compatible base URL
+	TranslateOpenAIModel string `json:"translateOpenaiModel"` // OpenAI-compatible model name
 }
 
 // defaultThreshold returns the recommended cosine clustering threshold for an embedding model.
@@ -49,15 +57,16 @@ func defaultThreshold(embeddingModel string) float64 {
 
 func defaultSettings() Settings {
 	return Settings{
-		TranscribeModel: whisperNames["large-v3-turbo"],
-		BeamSize:        5,
-		VAD:             false,
-		EmbeddingModel:  "pyannote/wespeaker-voxceleb-resnet34-LM",
-		Threshold:       0.7,
-		MinSeconds:      0.4,
-		SeparatorModel:  "alibabasglab/MossFormer2_SS_16K",
-		ModelFolders:    []string{},
-		Device:          "auto",
+		TranscribeModel:   whisperNames["large-v3-turbo"],
+		BeamSize:          5,
+		VAD:               false,
+		EmbeddingModel:    "pyannote/wespeaker-voxceleb-resnet34-LM",
+		Threshold:         0.7,
+		MinSeconds:        0.4,
+		SeparatorModel:    "alibabasglab/MossFormer2_SS_16K",
+		ModelFolders:      []string{},
+		Device:            "auto",
+		TranslateProvider: "google",
 	}
 }
 
@@ -106,6 +115,17 @@ func (s Settings) clean() Settings {
 	default:
 		s.AutoUpdate = ""
 	}
+	s.TranslateProvider = strings.ToLower(strings.TrimSpace(s.TranslateProvider))
+	switch s.TranslateProvider {
+	case "google", "mymemory", "deepl", "libretranslate", "openai":
+	default:
+		s.TranslateProvider = d.TranslateProvider
+	}
+	s.TranslateTarget = strings.ToLower(strings.TrimSpace(s.TranslateTarget))
+	s.TranslateDeepLURL = strings.TrimSpace(s.TranslateDeepLURL)
+	s.TranslateLibreURL = strings.TrimSpace(s.TranslateLibreURL)
+	s.TranslateOpenAIURL = strings.TrimSpace(s.TranslateOpenAIURL)
+	s.TranslateOpenAIModel = strings.TrimSpace(s.TranslateOpenAIModel)
 	return s
 }
 

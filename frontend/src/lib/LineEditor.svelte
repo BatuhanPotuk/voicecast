@@ -67,7 +67,16 @@
     player.endSolo();
     const before = new Set(app.project!.lines.map((l) => l.id));
     const project = await apply(t("Saving the line", "Replik kaydediliyor"), () =>
-      Service.SaveLine(app.project!.id, { id: line.id, characterId, start, end, text, takeId: "", swapped: false }),
+      Service.SaveLine(app.project!.id, {
+        id: line.id,
+        characterId,
+        start,
+        end,
+        text,
+        originalText: line.originalText ?? "",
+        takeId: "",
+        swapped: false,
+      }),
     );
     if (!project) return;
     player.refresh();
@@ -131,6 +140,9 @@
 
   <!-- svelte-ignore a11y_autofocus -->
   <textarea rows="2" autofocus bind:value={text} placeholder={t("Line text", "Repliğin metni")} aria-label={t("Line text", "Repliğin metni")}></textarea>
+  {#if line.originalText && line.originalText !== text}
+    <p class="dim original-ref">{t("Original:", "Orijinal:")} {line.originalText}</p>
+  {/if}
 
   {#if !valid}
     <p class="warn">{t("The end must be at least 0.2 seconds after the start.", "Bitiş, başlangıçtan en az 0,2 saniye sonra olmalı.")}</p>
@@ -170,4 +182,5 @@
   .times button { justify-self: start; font-size: 12px; }
   textarea { width: 100%; font-size: 15px; }
   .warn { color: var(--lamp); }
+  .original-ref { font-size: 12px; line-height: 1.4; user-select: text; }
 </style>

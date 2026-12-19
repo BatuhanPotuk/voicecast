@@ -16,6 +16,7 @@ A desktop dubbing studio for dubbing artists that runs locally, built with Go, [
 - **Source separation and transcript:** Separates the background sound, turns speech into text and groups characters automatically.
 - **Splitting simultaneous speakers:** Splits overlapping speech into character channels; you can listen to a single character in sync with the video.
 - **Manual editing:** Edit line ranges, text and character assignments; add and merge characters.
+- **Script translation (optional):** Automatically translate dubbing lines per line, per character, or across the whole scene, with automatic original-text backup and one-click restore.
 - **Recording, similarity and voice conversion:** Record with a live level meter or load an external audio file, measure voice similarity to characters and convert the voice to a target character.
 - **Audio editing and export:** Export the dubbed video/audio, a timestamped transcript and character voices with effects such as trim, speed, pitch, echo and noise reduction.
 - **Project packaging (.zip):** Shares the selected scene, audio, recordings, transcript and the models used in a single `.zip` file.
@@ -105,6 +106,20 @@ If you want, you can choose different Hugging Face models or external models in 
 | Trim, effects, mix | `ffmpeg` |
 
 > The legacy `pyannote/embedding` model (only used if you select it) also requires Hugging Face approval.
+
+## Script Translation (Optional)
+
+All audio processing stays local on your computer. If you use the **Translate** menu in the studio or the per-line **Translate** button, **line texts are sent to the selected service only when you click Translate** — never automatically in the background. Original texts are backed up on each line so you can restore them anytime.
+
+Supported providers (configurable in **Settings → Script translation**):
+
+- **Google Translate** (`client=gtx`, experimental / unofficial, no API key — may rate-limit)
+- **MyMemory** (free, no API key)
+- **DeepL API** (Free `:fx` and Pro keys auto-detected)
+- **LibreTranslate** (hosted or self-hosted, e.g. `http://localhost:5000` to keep translations local)
+- **OpenAI-compatible LLM** (OpenAI, Gemini OpenAI endpoint, OpenRouter, or local Ollama / LM Studio)
+
+API keys are stored separately from `settings.json` in a restricted `0600` file (`translate-keys.json`) inside the app data folder, are never returned to the UI, and are never included in exported `.zip` project packages. Custom endpoints require HTTPS (plain HTTP is allowed only for `localhost`, `127.0.0.1`, and `::1`).
 
 ## Contributing
 

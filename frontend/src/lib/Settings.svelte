@@ -2,11 +2,18 @@
   // Which of the downloaded models turn speech into text, tell characters apart
   // and split voices that speak at once.
   import { onMount } from "svelte";
-  import type { Settings } from "../../bindings/voicecast/internal/studio";
+  import type { Settings, TranslateKeyStatus } from "../../bindings/voicecast/internal/studio";
   import Icon from "./Icon.svelte";
   import ModelList from "./ModelList.svelte";
   import { Service, app, apply, errorText, notify } from "./app.svelte";
-  import { LANGUAGES, languageLabel, type LocalModel } from "./models";
+  import {
+    LANGUAGES,
+    TRANSLATE_LANGUAGES,
+    TRANSLATE_PROVIDERS,
+    languageLabel,
+    translateProviderLabel,
+    type LocalModel,
+  } from "./models";
   import { i18n, plural, setLocale, t, type Locale } from "./i18n.svelte";
   import { player } from "./player.svelte";
 
@@ -14,8 +21,18 @@
   let { project, onreanalyze }: { project: boolean; onreanalyze: () => void } = $props();
 
   let settings = $state<Settings | null>(null);
+  let keyStatus = $state<TranslateKeyStatus>({ deepl: false, libretranslate: false, openai: false });
+  let apiKeyDraft = $state("");
   let models = $state<LocalModel[]>([]);
   let checkingUpdate = $state(false);
+
+  const hasSavedKey = $derived.by(() => {
+    const p = settings?.translateProvider;
+    if (p === "deepl") return keyStatus.deepl;
+    if (p === "libretranslate") return keyStatus.libretranslate;
+    if (p === "openai") return keyStatus.openai;
+    return false;
+  });
 
   const of = (kind: string) => models.filter((m) => m.kind === kind);
   const fail = (error: unknown) => notify(errorText(error), true);
@@ -26,7 +43,10 @@
   }
 
   onMount(() => {
-    Service.Settings().then((s) => (settings = s), fail);
+    Promise.all([Service.Settings(), Service.TranslateKeyStatus()]).then(([s, ks]) => {
+      settings = s;
+      keyStatus = ks;
+    }, fail);
     scan().catch(fail);
   });
 
@@ -36,10 +56,27 @@
     try {
       const saved = await Service.SaveSettings($state.snapshot(settings!));
       if (saved.autoUpdate) app.askAutoUpdate = false;
+      const p = settings!.translateProvider;
+      if (apiKeyDraft.trim() && (p === "deepl" || p === "libretranslate" || p === "openai")) {
+        keyStatus = await Service.SetTranslateAPIKey(p, apiKeyDraft.trim());
+        apiKeyDraft = "";
+      }
       return true;
     } catch (error) {
       fail(error);
       return false;
+    }
+  }
+
+  async function clearApiKey() {
+    const p = settings?.translateProvider;
+    if (!p || (p !== "deepl" && p !== "libretranslate" && p !== "openai")) return;
+    try {
+      keyStatus = await Service.SetTranslateAPIKey(p, "");
+      apiKeyDraft = "";
+      notify(t("API key removed", "API anahtarı silindi"));
+    } catch (error) {
+      fail(error);
     }
   }
 
@@ -70,6 +107,7 @@
     const folders = settings!.modelFolders;
     const autoUpdate = settings!.autoUpdate;
     settings = { ...(await Service.DefaultSettings()), modelFolders: folders, autoUpdate };
+    apiKeyDraft = "";
   }
 
   async function checkUpdatesNow() {
@@ -250,6 +288,113 @@
               "Models downloaded with Hugging Face are listed automatically. Only add models from sources you trust.",
               "Hugging Face ile indirdikleriniz kendiliğinden listelenir. Yalnız güvendiğiniz kaynaklardan model ekleyin.",
             )}
+          </p>
+        </section>
+
+        <section>
+          <h2 class="row"><Icon name="translate" />{t("Script translation", "Metin çevirisi")}</h2>
+          <div class="fields">
+            <label for="s-tr-provider">{t("Translation API", "Çeviri API")}</label>
+            <select
+              id="s-tr-provider"
+              bind:value={settings.translateProvider}
+              onchange={() => (apiKeyDraft = "")}
+            >
+              {#each TRANSLATE_PROVIDERS as p (p.id)}
+                <option value={p.id}>{translateProviderLabel(p.id)}</option>
+              {/each}
+            </select>
+
+            <label for="s-tr-target">{t("Default target language", "Varsayılan hedef dil")}</label>
+            <select id="s-tr-target" bind:value={settings.translateTarget}>
+              <option value="">{t("Automatic (by interface language)", "Otomatik (arayüz diline göre)")}</option>
+              {#each TRANSLATE_LANGUAGES as l (l.id)}
+                <option value={l.id}>{languageLabel(l.id)}</option>
+              {/each}
+            </select>
+
+            {#if settings.translateProvider === "deepl"}
+              <label for="s-tr-key">{t("DeepL API key", "DeepL API anahtarı")}</label>
+              <div class="row">
+                <input
+                  id="s-tr-key"
+                  class="grow"
+                  type="password"
+                  bind:value={apiKeyDraft}
+                  placeholder={hasSavedKey ? t("Saved — enter new key to replace", "Kayıtlı — değiştirmek için yeni anahtar girin") : "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"}
+                  autocomplete="off"
+                />
+                {#if hasSavedKey}
+                  <button class="quiet" onclick={clearApiKey}>{t("Remove", "Sil")}</button>
+                {/if}
+              </div>
+              <label for="s-tr-endpoint">{t("Custom URL (optional)", "Özel adres (isteğe bağlı)")}</label>
+              <input id="s-tr-endpoint" type="url" bind:value={settings.translateDeeplUrl} placeholder="https://api-free.deepl.com/v2/translate" />
+            {:else if settings.translateProvider === "libretranslate"}
+              <label for="s-tr-endpoint">{t("Server URL", "Sunucu adresi")}</label>
+              <input id="s-tr-endpoint" type="url" bind:value={settings.translateLibreUrl} placeholder="https://libretranslate.com" />
+              <label for="s-tr-key">{t("API key (optional)", "API anahtarı (isteğe bağlı)")}</label>
+              <div class="row">
+                <input
+                  id="s-tr-key"
+                  class="grow"
+                  type="password"
+                  bind:value={apiKeyDraft}
+                  placeholder={hasSavedKey ? t("Saved — enter new key to replace", "Kayıtlı — değiştirmek için yeni anahtar girin") : ""}
+                  autocomplete="off"
+                />
+                {#if hasSavedKey}
+                  <button class="quiet" onclick={clearApiKey}>{t("Remove", "Sil")}</button>
+                {/if}
+              </div>
+            {:else if settings.translateProvider === "openai"}
+              <label for="s-tr-endpoint">{t("Base URL", "API adresi")}</label>
+              <input id="s-tr-endpoint" type="url" bind:value={settings.translateOpenaiUrl} placeholder="https://api.openai.com/v1" />
+              <label for="s-tr-model">{t("Model", "Model")}</label>
+              <input id="s-tr-model" type="text" bind:value={settings.translateOpenaiModel} placeholder="gpt-4o-mini" />
+              <label for="s-tr-key">{t("API key", "API anahtarı")}</label>
+              <div class="row">
+                <input
+                  id="s-tr-key"
+                  class="grow"
+                  type="password"
+                  bind:value={apiKeyDraft}
+                  placeholder={hasSavedKey ? t("Saved — enter new key to replace", "Kayıtlı — değiştirmek için yeni anahtar girin") : "sk-..."}
+                  autocomplete="off"
+                />
+                {#if hasSavedKey}
+                  <button class="quiet" onclick={clearApiKey}>{t("Remove", "Sil")}</button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+          <p class="dim">
+            {#if settings.translateProvider === "google"}
+              {t(
+                "Uses the unofficial Google endpoint without an API key (experimental, may rate-limit). Line texts are sent externally only when you click Translate.",
+                "API anahtarı olmadan resmi olmayan Google uç noktasını kullanır (deneyseldir, istek sınırına takılabilir). Replik metinleri yalnızca Çevir'e bastığınızda dışarı gönderilir.",
+              )}
+            {:else if settings.translateProvider === "mymemory"}
+              {t(
+                "Works without an API key. Line texts are sent to MyMemory only when you click Translate.",
+                "API anahtarı olmadan çalışır. Replik metinleri yalnızca Çevir'e bastığınızda MyMemory'ye gönderilir.",
+              )}
+            {:else if settings.translateProvider === "deepl"}
+              {t(
+                "Free (:fx) and Pro keys are detected automatically. Keys are stored separately with restricted permissions (0600) and never included in project packages. Custom URLs require HTTPS.",
+                "Ücretsiz (:fx) ve Pro anahtarlar otomatik algılanır. Anahtarlar kısıtlı izinlerle (0600) ayrı bir dosyada saklanır ve proje paketlerine eklenmez. Özel adreslerde HTTPS gerekir.",
+              )}
+            {:else if settings.translateProvider === "libretranslate"}
+              {t(
+                "Use a self-hosted instance (e.g. http://localhost:5000) to keep translations local. Remote URLs require HTTPS. API keys are stored separately (0600).",
+                "Çevirileri yerel tutmak için kendi sunucunuzu (örn. http://localhost:5000) kullanabilirsiniz. Uzak adreslerde HTTPS gerekir. API anahtarları ayrı (0600) saklanır.",
+              )}
+            {:else if settings.translateProvider === "openai"}
+              {t(
+                "Works with OpenAI, Gemini (OpenAI endpoint), OpenRouter, or local Ollama/LM Studio (no key needed on localhost). Remote URLs require HTTPS; keys are stored separately (0600).",
+                "OpenAI, Gemini (OpenAI uç noktası), OpenRouter veya yerel Ollama/LM Studio ile çalışır (localhost için anahtar gerekmez). Uzak adreslerde HTTPS gerekir; anahtarlar ayrı (0600) saklanır.",
+              )}
+            {/if}
           </p>
         </section>
 

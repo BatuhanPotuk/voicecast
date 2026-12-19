@@ -4,7 +4,8 @@
   import Icon from "./Icon.svelte";
   import LineEditor from "./LineEditor.svelte";
   import { Service, app, apply, character, clock, errorText, notify } from "./app.svelte";
-  import { t } from "./i18n.svelte";
+  import { i18n, t } from "./i18n.svelte";
+  import { defaultTranslateTarget } from "./models";
   import { player } from "./player.svelte";
 
   // draft: the line open in the editor; its id is empty while it is new.
@@ -81,6 +82,26 @@
       notify(errorText(error), true);
     }
   }
+
+  async function translateLine(lineId: string) {
+    try {
+      const s = await Service.Settings();
+      const target = defaultTranslateTarget(app.project?.language, i18n.locale, s.translateTarget);
+      await apply(
+        t("Translating line", "Replik çevriliyor"),
+        () => Service.TranslateLines(app.project!.id, [lineId], target, s.translateProvider || "google"),
+        true,
+      );
+    } catch (error) {
+      notify(errorText(error), true);
+    }
+  }
+
+  async function restoreLine(lineId: string) {
+    await apply(t("Restoring original text", "Orijinal metin geri yükleniyor"), () =>
+      Service.RestoreOriginalLines(app.project!.id, [lineId]),
+    );
+  }
 </script>
 
 {#snippet editor()}
@@ -117,12 +138,23 @@
         <button class="text" onclick={() => onselect(line.id)} ondblclick={() => (draft = { ...line })}>
           {line.text || t("(no text)", "(metin yok)")}
         </button>
+        {#if line.originalText && line.originalText !== line.text}
+          <span class="original dim">{line.originalText}</span>
+        {/if}
 
         {#if line.id === selected}
           <div class="row tools">
             <button class="quiet" onclick={() => (draft = { ...line })}>
               <Icon name="pencil-simple" />{t("Edit", "Düzelt")}
             </button>
+            <button class="quiet" onclick={() => translateLine(line.id)} title={t("Translate this line using the API chosen in Settings", "Bu repliği Ayarlar'da seçili API ile çevir")}>
+              <Icon name="translate" />{t("Translate", "Çevir")}
+            </button>
+            {#if line.originalText}
+              <button class="quiet" onclick={() => restoreLine(line.id)} title={t("Restore original untranslated text", "Çeviri öncesi orijinal metne dön")}>
+                <Icon name="arrow-counter-clockwise" />{t("Original", "Orijinal")}
+              </button>
+            {/if}
             <button class="quiet" onclick={() => replaceWithFile(line.id)} title={t("Replace only this line's range with an external audio file", "Sadece bu replik aralığını harici bir ses dosyasıyla değiştir")}>
               <Icon name="upload-simple" />{t("Replace with file", "Dosyayla değiştir")}
             </button>
@@ -177,7 +209,8 @@
     text-align: left;
     white-space: normal;
   }
-  .tools { padding: 4px 0 6px; gap: 4px; }
+  .tools { padding: 4px 0 6px; gap: 4px; flex-wrap: wrap; }
+  .original { display: block; font-size: 12px; line-height: 1.4; margin-top: 1px; }
   .tools button { height: 26px; padding: 0 8px; font-size: 12px; }
   .tools button:first-child { margin-left: -8px; }
   .tools select { height: 26px; font-size: 12px; margin-left: auto; }

@@ -260,6 +260,9 @@
         <span class="dim num">{clock(line.start)}, {(line.end - line.start).toFixed(1)} {t("s", "sn")}</span>
       </div>
       <p>{line.text}</p>
+      {#if line.originalText && line.originalText !== line.text}
+        <p class="original dim">{line.originalText}</p>
+      {/if}
       <div class="row line-actions">
         <button class="grow primary" disabled={recording} onclick={playCurrentLine}>
           <Icon name="play-fill" size={13} />{t("Play the segment", "Kesiti oynat")}
@@ -472,6 +475,7 @@
   blockquote { margin: 0; padding-left: 12px; border-left: 4px solid var(--who); }
   blockquote strong { color: var(--who); }
   blockquote p { font-size: 18px; line-height: 1.4; user-select: text; }
+  blockquote p.original { font-size: 12px; line-height: 1.4; margin-top: 4px; }
   .line-actions { margin-top: 8px; gap: 6px; }
   .choices .small { font-size: 11px; }
   .take input[type="radio"] { accent-color: var(--lamp); margin: 0 2px 0 8px; flex: none; }

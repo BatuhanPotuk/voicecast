@@ -12,6 +12,7 @@
   import CharacterExport from "./lib/CharacterExport.svelte";
   import DubExport from "./lib/DubExport.svelte";
   import MoveLines from "./lib/MoveLines.svelte";
+  import TranslateMenu from "./lib/TranslateMenu.svelte";
   import { Service, app, asProject, character, clock, errorText, exportProject, isArchive, media, notify, run, type Project } from "./lib/app.svelte";
   import { syncLocale, t } from "./lib/i18n.svelte";
   import { player, type Monitor } from "./lib/player.svelte";
@@ -294,6 +295,7 @@
           </button>
         {/each}
       </div>
+      <TranslateMenu />
       <CharacterExport kind="text" />
       <CharacterExport kind="audio" />
       <button onclick={() => exportProject(app.project!.id)} title={t("Packs the video, audio, takes and script into one zip file", "Video, ses, kayıtlar ve metinleri tek zip dosyasına paketler")}>

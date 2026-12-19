@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -30,20 +32,23 @@ type Status struct {
 
 // Service is bound to the frontend; each exported method can be called from it.
 type Service struct {
-	store      store
-	engine     engine
-	updater    *updater
-	boot       *bootstrapper
-	settings   string // path of settings.json
-	home       string // folder that holds engine/, models/ and .venv/
-	legacyHome string // project folder with the engine, when working from a checkout
-	dataDir    string // folder with settings.json, projects/ and the managed runtime
-	managed    bool   // the runtime lives in dataDir instead of a project folder
-	mediaBase  string
-	closeHTTP  func()
-	emit       func(Progress)
-	emitUpdate func(UpdateStatus)
-	emitSetup  func(SetupStatus)
+	store           store
+	engine          engine
+	updater         *updater
+	boot            *bootstrapper
+	settings        string // path of settings.json
+	home            string // folder that holds engine/, models/ and .venv/
+	legacyHome      string // project folder with the engine, when working from a checkout
+	dataDir         string // folder with settings.json, projects/ and the managed runtime
+	managed         bool   // the runtime lives in dataDir instead of a project folder
+	mediaBase       string
+	closeHTTP       func()
+	emit            func(Progress)
+	emitUpdate      func(UpdateStatus)
+	emitSetup       func(SetupStatus)
+	httpClient      *http.Client
+	translateMu     sync.Mutex
+	cancelTranslate context.CancelFunc
 }
 
 // findHome locates the folder with the Python engine.
@@ -460,8 +465,11 @@ func (s *Service) AddModelFolder() (string, error) {
 	return folder, nil
 }
 
-// Cancel stops the running engine job.
-func (s *Service) Cancel() { s.engine.stop() }
+// Cancel stops the running engine or translation job.
+func (s *Service) Cancel() {
+	s.engine.stop()
+	s.cancelTranslation()
+}
 
 // ListProjects returns saved projects, newest first.
 func (s *Service) ListProjects() ([]Summary, error) { return s.store.list() }

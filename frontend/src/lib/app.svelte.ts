@@ -59,8 +59,12 @@ export async function run<T>(label: string, job: () => PromiseLike<T>, cancellab
 }
 
 /** Runs a job that returns the changed project and shows the new state. */
-export async function apply(label: string, job: () => PromiseLike<bound.Project | null>): Promise<Project | null> {
-  const result = await run(label, job);
+export async function apply(
+  label: string,
+  job: () => PromiseLike<bound.Project | null>,
+  cancellable = false,
+): Promise<Project | null> {
+  const result = await run(label, job, cancellable);
   if (!result) return null;
   const project = asProject(result);
   app.project = project;

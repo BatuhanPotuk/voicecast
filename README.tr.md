@@ -16,6 +16,7 @@ Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3]
 - **Ses ayrıştırma ve transkript:** Arka plan sesini ayırır, konuşmaları metne döker ve karakterleri otomatik gruplar.
 - **Aynı anda konuşanları ayırma:** Çakışan konuşmaları karakter kanallarına böler; tek bir karakteri videoyla senkron dinleyebilirsiniz.
 - **Manuel düzenleme:** Replik aralığı, metin ve karakter atamalarını düzenleyebilir, karakter ekleyip birleştirebilirsiniz.
+- **Metin çevirisi (isteğe bağlı):** Dublaj metinlerini tek replik, seçili karakterler veya tüm sahne için otomatik çevirebilir, yedeklenen orijinal metne tek tıkla geri dönebilirsiniz.
 - **Kayıt, benzerlik ve ses dönüştürme:** Canlı seviye göstergesiyle kayıt alır ya da harici ses yükler, karakterlere ses benzerliğini ölçer ve sesi hedef karaktere dönüştürür.
 - **Ses düzenleme ve dışa aktarma:** Kırpma, hız, perde, yankı, gürültü azaltma gibi efektlerle dublajlı video/ses, zaman damgalı metin ve karakter seslerini dışa aktarır.
 - **Proje paketleme (.zip):** Seçilen sahneyi, sesleri, kayıtları, metinleri ve kullanılan model bilgisini tek `.zip` dosyasında paylaşır.
@@ -105,6 +106,20 @@ Bir varsayılan farklıdır: çakışma dedektörü `pyannote/speaker-diarizatio
 | Kesme, efekt, miks | `ffmpeg` |
 
 > Eski `pyannote/embedding` modeli (yalnızca siz seçerseniz kullanılır) de Hugging Face onayı gerektirir.
+
+## Metin Çevirisi (İsteğe Bağlı)
+
+Tüm ses işleme bilgisayarınızda yerel olarak yapılır. Stüdyodaki **Çevir** menüsünü veya replik üzerindeki **Çevir** düğmesini kullandığınızda, **replik metinleri yalnızca Çevir'e bastığınızda seçili servise gönderilir** — arka planda kendiliğinden gönderilmez. Orijinal metinler her replikte yedeklenir ve istediğiniz zaman geri yüklenebilir.
+
+Desteklenen sağlayıcılar (**Ayarlar → Metin çevirisi**):
+
+- **Google Translate** (`client=gtx`, deneysel / resmi olmayan uç nokta, anahtarsız — istek sınırına takılabilir)
+- **MyMemory** (ücretsiz, anahtarsız)
+- **DeepL API** (Ücretsiz `:fx` ve Pro anahtarlar otomatik algılanır)
+- **LibreTranslate** (barındırılan veya yerel sunucu, örn. çevirileri yerel tutmak için `http://localhost:5000`)
+- **OpenAI-uyumlu LLM** (OpenAI, Gemini OpenAI uç noktası, OpenRouter veya yerel Ollama / LM Studio)
+
+API anahtarları `settings.json` yerine uygulama veri klasöründe kısıtlı izinli (`0600`) ayrı bir dosyada (`translate-keys.json`) saklanır, arayüze ham olarak geri gönderilmez ve dışa aktarılan `.zip` proje paketlerine eklenmez. Özel adreslerde HTTPS zorunludur (düz HTTP yalnızca `localhost`, `127.0.0.1` ve `::1` için kabul edilir).
 
 ## Katkıda bulunma
 

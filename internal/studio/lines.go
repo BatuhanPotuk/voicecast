@@ -73,7 +73,7 @@ func (s *Service) SaveLine(id string, line Line) (*Project, error) {
 					}
 				}
 			}
-			line.TakeID, line.Swapped = old.TakeID, old.Swapped
+			line.TakeID, line.Swapped, line.OriginalText = old.TakeID, old.Swapped, old.OriginalText
 			*old = line
 		}
 		slices.SortStableFunc(p.Lines, func(a, b Line) int { return cmp.Compare(a.Start, b.Start) })
