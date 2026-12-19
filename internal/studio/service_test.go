@@ -430,6 +430,17 @@ func TestPipeline(t *testing.T) {
 	if err != nil || !info.HasAudio {
 		t.Fatalf("bad export: %+v %v", info, err)
 	}
+	clipOut := filepath.Join(t.TempDir(), "dub-range.wav")
+	if err := s.exportDubRange(p.ID, true, 0.4, 1.4, clipOut); err != nil {
+		t.Fatal(err)
+	}
+	clipInfo, err := probe(clipOut)
+	if err != nil || !clipInfo.HasAudio || math.Abs(clipInfo.Duration-1.0) > 0.2 {
+		t.Fatalf("bad range export: %+v %v", clipInfo, err)
+	}
+	if err := s.exportDubRange(p.ID, true, 1.5, 1.52, clipOut); err == nil {
+		t.Fatal("expected error for too-short export range")
+	}
 	dir, _ := s.store.dir(p.ID)
 	assets := t.TempDir()
 	if err := exportAssets(dir, p, assets, nil, true); err != nil {

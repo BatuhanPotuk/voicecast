@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1553,8 +1554,44 @@ func (s *Service) Preview(id string, keepOriginal bool) (string, error) {
 	return "preview.wav", mixDub(dir, p, keepOriginal, filepath.Join(dir, "preview.wav"))
 }
 
+func normalizeExportRange(duration, start, end float64) (float64, float64, bool, error) {
+	if duration <= 0 {
+		return 0, 0, false, nil
+	}
+	if start == 0 && end == 0 {
+		return 0, duration, false, nil
+	}
+	start = clamp(start, 0, duration)
+	if end <= 0 || end > duration {
+		end = duration
+	}
+	if end-start < 0.1 {
+		return 0, 0, false, errors.New(msg("selected range must be at least 0.1 s", "seçilen aralık en az 0,1 sn olmalı"))
+	}
+	if start <= 0.05 && end >= duration-0.05 {
+		return 0, duration, false, nil
+	}
+	return start, end, true, nil
+}
+
+func rangeFileTag(start, end float64) string {
+	clockTag := func(sec float64) string {
+		total := int(math.Round(sec))
+		return fmt.Sprintf("%02d-%02d", total/60, total%60)
+	}
+	return fmt.Sprintf(" %s_%s", clockTag(start), clockTag(end))
+}
+
 func (s *Service) exportDub(id string, keepOriginal bool, out string) error {
+	return s.exportDubRange(id, keepOriginal, 0, 0, out)
+}
+
+func (s *Service) exportDubRange(id string, keepOriginal bool, start, end float64, out string) error {
 	p, err := s.store.load(id)
+	if err != nil {
+		return err
+	}
+	from, to, trimmed, err := normalizeExportRange(p.Duration, start, end)
 	if err != nil {
 		return err
 	}
@@ -1567,7 +1604,31 @@ func (s *Service) exportDub(id string, keepOriginal bool, out string) error {
 	if err := mixDub(dir, p, keepOriginal, mix); err != nil {
 		return err
 	}
-	switch strings.ToLower(filepath.Ext(out)) {
+	ext := strings.ToLower(filepath.Ext(out))
+	if trimmed {
+		span := num(to - from)
+		at := num(from)
+		switch ext {
+		case ".mp4", ".mov", ".m4v":
+			if p.Video == "" {
+				return ffmpeg("-ss", at, "-i", mix, "-t", span, "-c:a", "aac", "-b:a", "192k", out)
+			}
+			return ffmpeg(
+				"-ss", at, "-i", filepath.Join(dir, p.Video),
+				"-ss", at, "-i", mix,
+				"-t", span,
+				"-map", "0:v:0", "-map", "1:a:0",
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+				"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+				"-c:a", "aac", "-b:a", "192k",
+				"-shortest",
+				out,
+			)
+		default:
+			return ffmpeg("-ss", at, "-i", mix, "-t", span, out)
+		}
+	}
+	switch ext {
 	case ".mp4", ".mov", ".m4v":
 		if p.Video == "" {
 			return ffmpeg("-i", mix, "-c:a", "aac", "-b:a", "192k", out)
@@ -1584,19 +1645,33 @@ func (s *Service) exportDub(id string, keepOriginal bool, out string) error {
 // ExportDub asks where to save and writes the dubbed video or audio. It
 // returns an empty string when the dialog is cancelled.
 func (s *Service) ExportDub(id string, keepOriginal bool) (string, error) {
+	return s.ExportDubRange(id, keepOriginal, 0, 0)
+}
+
+// ExportDubRange asks where to save and writes the selected time range of the
+// dubbed video or audio. Passing 0, 0 exports the entire project.
+func (s *Service) ExportDubRange(id string, keepOriginal bool, start, end float64) (string, error) {
 	p, err := s.store.load(id)
 	if err != nil {
 		return "", err
 	}
-	name := p.Name + msg(" dub.wav", " dublaj.wav")
+	from, to, trimmed, err := normalizeExportRange(p.Duration, start, end)
+	if err != nil {
+		return "", err
+	}
+	tag := ""
+	if trimmed {
+		tag = rangeFileTag(from, to)
+	}
+	name := p.Name + msg(" dub", " dublaj") + tag + ".wav"
 	if p.Video != "" {
-		name = p.Name + msg(" dub.mp4", " dublaj.mp4")
+		name = p.Name + msg(" dub", " dublaj") + tag + ".mp4"
 	}
 	out, err := application.Get().Dialog.SaveFile().SetFilename(unsafeName.Replace(name)).PromptForSingleSelection()
 	if err != nil || out == "" {
 		return "", err
 	}
-	return out, s.exportDub(id, keepOriginal, out)
+	return out, s.exportDubRange(id, keepOriginal, from, to, out)
 }
 
 // ExportAssets asks for a folder and writes the voice of each chosen character
