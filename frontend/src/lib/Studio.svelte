@@ -5,6 +5,7 @@
   import Characters from "./Characters.svelte";
   import Icon from "./Icon.svelte";
   import Script from "./Script.svelte";
+  import SpeedMenu from "./SpeedMenu.svelte";
   import Waveform from "./Waveform.svelte";
   import { app, character, clock, media } from "./app.svelte";
   import { t } from "./i18n.svelte";
@@ -90,6 +91,8 @@
     else if (event.code === "Escape") booth.discard();
     else if (event.code === "ArrowUp") step(-1);
     else if (event.code === "ArrowDown") step(1);
+    else if (event.shiftKey && event.code === "Comma") player.stepRate(-1);
+    else if (event.shiftKey && event.code === "Period") player.stepRate(1);
     else return;
     event.preventDefault();
   }
@@ -133,6 +136,7 @@
         aria-label={t("Time", "Zaman")}
       />
       <span class="num time">{clock(player.time)} / {clock(app.project!.duration)}</span>
+      <SpeedMenu value={player.rate} onchange={(r) => player.setRate(r)} />
       <button onclick={addLine} title={t("Add a line where the video is paused", "Videonun durduğu yere replik ekle")}><Icon name="plus" />{t("Add line", "Replik ekle")}</button>
     </div>
 
