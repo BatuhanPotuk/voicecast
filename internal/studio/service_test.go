@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -843,5 +844,73 @@ func TestMoveSelectedLines(t *testing.T) {
 	}
 	if err := p.moveSelectedLines([]string{"l9"}, "c2"); err == nil {
 		t.Fatal("an unknown line must be refused")
+	}
+}
+
+func TestExportSourceRange(t *testing.T) {
+	ffmpegOrSkip(t)
+
+	var s Service
+	if err := s.init(t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	defer s.ServiceShutdown()
+
+	dir, err := s.store.dir("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcWav := filepath.Join(dir, fullAudio)
+	if err := ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-ac", "2", "-ar", "44100", srcWav); err != nil {
+		t.Fatal(err)
+	}
+	p := &Project{ID: "p1", Name: "clip", Duration: 4, SourceDuration: 4, RangeEnd: 4}
+	if err := s.store.save(p); err != nil {
+		t.Fatal(err)
+	}
+
+	// Trimmed range produces a file matching the requested span.
+	trimmedOut := filepath.Join(t.TempDir(), "trimmed.wav")
+	if err := s.exportSourceRange(context.Background(), "p1", 1, 2.5, trimmedOut); err != nil {
+		t.Fatal(err)
+	}
+	info, err := probe(trimmedOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(info.Duration-1.5) > 0.15 {
+		t.Fatalf("trimmed duration = %.2f, want ~1.5s", info.Duration)
+	}
+
+	// Whole range copies directly without losing duration.
+	wholeOut := filepath.Join(t.TempDir(), "whole.wav")
+	if err := s.exportSourceRange(context.Background(), "p1", 0, 4, wholeOut); err != nil {
+		t.Fatal(err)
+	}
+	wholeInfo, err := probe(wholeOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(wholeInfo.Duration-4) > 0.15 {
+		t.Fatalf("whole duration = %.2f, want ~4.0s", wholeInfo.Duration)
+	}
+
+	// Range shorter than 0.1s is rejected.
+	if err := s.exportSourceRange(context.Background(), "p1", 1, 1.05, filepath.Join(t.TempDir(), "tiny.wav")); err == nil {
+		t.Fatal("expected error for too-short range")
+	}
+
+	// Cancelled context stops cleanly and leaves no partial file.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelledOut := filepath.Join(t.TempDir(), "cancelled.wav")
+	if err := s.exportSourceRange(ctx, "p1", 0.5, 2, cancelledOut); err == nil {
+		t.Fatal("expected error for cancelled export")
+	}
+	if _, err := os.Stat(cancelledOut); !os.IsNotExist(err) {
+		t.Fatalf("cancelled export left partial file behind: %v", err)
 	}
 }

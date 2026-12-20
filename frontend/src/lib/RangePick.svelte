@@ -11,12 +11,14 @@
     duration,
     initial,
     onpick,
+    ondownload = null,
     oncancel,
   }: {
     src: string; // playable URL of the whole file (mp4/mov or wav)
     duration: number; // length of the whole file, seconds
     initial: { start: number; end: number } | null; // current choice, null = whole file
     onpick: (start: number, end: number) => void;
+    ondownload?: ((start: number, end: number) => void) | null;
     oncancel: (() => void) | null;
   } = $props();
 
@@ -353,6 +355,15 @@
       {/if}
       <div class="grow"></div>
       <span class="dim num length">{t(`Range of ${clock(span)}`, `${clock(span)} uzunluğunda aralık`)}</span>
+      {#if ondownload}
+        <button
+          onclick={() => ondownload(start, end)}
+          disabled={!ready}
+          title={t("Save only the selected range without analyzing", "Seçilen aralığı analiz etmeden doğrudan kaydet")}
+        >
+          <Icon name="export" />{t("Download this range", "Bu aralığı indir")}
+        </button>
+      {/if}
       <button onclick={() => onpick(0, total)} disabled={!ready}>{t("Analyze the whole file", "Tüm dosyayı analiz et")}</button>
       <button class="primary" onclick={() => onpick(start, end)} disabled={!ready}>
         <Icon name="waveform" />{t("Analyze this range", "Bu aralığı analiz et")}

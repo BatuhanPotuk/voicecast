@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,12 +44,19 @@ func findTool(name string) string {
 }
 
 func ffmpeg(args ...string) error {
+	return ffmpegContext(context.Background(), args...)
+}
+
+func ffmpegContext(ctx context.Context, args ...string) error {
 	tool := findTool("ffmpeg")
 	if tool == "" {
 		return errors.New(msg("ffmpeg not found; run the installation from Settings", "ffmpeg bulunamadı; Ayarlar'dan kurulumu çalıştırın"))
 	}
-	cmd := exec.Command(tool, append([]string{"-hide_banner", "-loglevel", "error", "-y"}, args...)...)
+	cmd := exec.CommandContext(ctx, tool, append([]string{"-hide_banner", "-loglevel", "error", "-y"}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return errors.New(msg("cancelled", "iptal edildi"))
+		}
 		return fmt.Errorf("ffmpeg: %s", strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -12,7 +12,7 @@ A desktop dubbing studio for dubbing artists that runs locally, built with Go, [
 
 ## Features
 
-- **Range selection:** Analyzes only the part of the video or audio you choose.
+- **Range selection:** Analyzes only the part of the video or audio you choose, or saves only that selected range directly without running analysis.
 - **Source separation and transcript:** Separates the background sound, turns speech into text and groups characters automatically.
 - **Splitting simultaneous speakers:** Splits overlapping speech into character channels; you can listen to a single character in sync with the video.
 - **Manual editing:** Edit line ranges, text and character assignments; add and merge characters.

@@ -50,6 +50,8 @@ type Service struct {
 	httpClient      *http.Client
 	translateMu     sync.Mutex
 	cancelTranslate context.CancelFunc
+	exportMu        sync.Mutex
+	cancelExport    context.CancelFunc
 }
 
 // findHome locates the folder with the Python engine.
@@ -466,10 +468,11 @@ func (s *Service) AddModelFolder() (string, error) {
 	return folder, nil
 }
 
-// Cancel stops the running engine or translation job.
+// Cancel stops the running engine, translation, or range export job.
 func (s *Service) Cancel() {
 	s.engine.stop()
 	s.cancelTranslation()
+	s.cancelExportRange()
 }
 
 // ListProjects returns saved projects, newest first.
@@ -1640,6 +1643,189 @@ func (s *Service) exportDubRange(id string, keepOriginal bool, start, end float6
 	default:
 		return ffmpeg("-i", mix, out)
 	}
+}
+
+func (s *Service) beginExport() (context.Context, func()) {
+	s.exportMu.Lock()
+	if s.cancelExport != nil {
+		s.cancelExport()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancelExport = cancel
+	s.exportMu.Unlock()
+	return ctx, func() {
+		s.exportMu.Lock()
+		s.cancelExport = nil
+		s.exportMu.Unlock()
+		cancel()
+	}
+}
+
+func (s *Service) cancelExportRange() {
+	s.exportMu.Lock()
+	cancel := s.cancelExport
+	s.cancelExport = nil
+	s.exportMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// resolveSourceMedia locates the full-length video (if any) and audio source
+// file for a project without mutating project files on disk.
+func resolveSourceMedia(dir string, p *Project) (videoPath, audioPath string, err error) {
+	if p.Preview != "" {
+		candidate := filepath.Join(dir, p.Preview)
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			videoPath = candidate
+		}
+	}
+	if videoPath == "" && p.Video != "" && p.SourceDuration <= 0 {
+		candidate := filepath.Join(dir, p.Video)
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			videoPath = candidate
+		}
+	}
+	if videoPath == "" && p.Source != "" {
+		if info, probeErr := probe(p.Source); probeErr == nil && info.VideoCodec != "" {
+			videoPath = p.Source
+		}
+	}
+	for _, candidate := range []string{
+		filepath.Join(dir, fullAudio),
+		filepath.Join(dir, "audio.wav"),
+		p.Source,
+	} {
+		if candidate == "" {
+			continue
+		}
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			audioPath = candidate
+			break
+		}
+	}
+	if videoPath == "" && audioPath == "" {
+		return "", "", errors.New(msg("the project's media file was not found. Import the file again", "projenin medya dosyası bulunamadı. Dosyayı yeniden içe aktarın"))
+	}
+	return videoPath, audioPath, nil
+}
+
+func (s *Service) exportSourceRange(ctx context.Context, id string, start, end float64, out string) error {
+	p, err := s.store.load(id)
+	if err != nil {
+		return err
+	}
+	from, to, trimmed, err := normalizeExportRange(p.wholeFile(), start, end)
+	if err != nil {
+		return err
+	}
+	dir, err := s.store.dir(id)
+	if err != nil {
+		return err
+	}
+	videoPath, audioPath, err := resolveSourceMedia(dir, p)
+	if err != nil {
+		return err
+	}
+	s.report(msg("Exporting range", "Aralık dışa aktarılıyor"), 0.25)
+
+	ext := strings.ToLower(filepath.Ext(out))
+	isVideoExt := ext == ".mp4" || ext == ".mov" || ext == ".m4v"
+	var runErr error
+	if trimmed {
+		at := num(from)
+		span := num(to - from)
+		if isVideoExt && videoPath != "" {
+			runErr = ffmpegContext(
+				ctx,
+				"-ss", at, "-i", videoPath,
+				"-t", span,
+				"-map", "0:v:0", "-map", "0:a:0?",
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+				"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+				"-c:a", "aac", "-b:a", "192k",
+				"-movflags", "+faststart",
+				out,
+			)
+		} else {
+			src := audioPath
+			if src == "" {
+				src = videoPath
+			}
+			if isVideoExt {
+				runErr = ffmpegContext(ctx, "-ss", at, "-i", src, "-t", span, "-vn", "-c:a", "aac", "-b:a", "192k", out)
+			} else {
+				runErr = ffmpegContext(ctx, "-ss", at, "-i", src, "-t", span, "-vn", out)
+			}
+		}
+	} else {
+		if isVideoExt && videoPath != "" {
+			if strings.EqualFold(filepath.Ext(videoPath), ext) {
+				runErr = copyFile(videoPath, out)
+			} else {
+				runErr = ffmpegContext(
+					ctx,
+					"-i", videoPath,
+					"-map", "0:v:0", "-map", "0:a:0?",
+					"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+					"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+					"-c:a", "aac", "-b:a", "192k",
+					"-movflags", "+faststart",
+					out,
+				)
+			}
+		} else {
+			src := audioPath
+			if src == "" {
+				src = videoPath
+			}
+			if ext == ".wav" && strings.EqualFold(filepath.Ext(src), ".wav") {
+				runErr = copyFile(src, out)
+			} else if isVideoExt {
+				runErr = ffmpegContext(ctx, "-i", src, "-vn", "-c:a", "aac", "-b:a", "192k", out)
+			} else {
+				runErr = ffmpegContext(ctx, "-i", src, "-vn", out)
+			}
+		}
+	}
+	if runErr != nil {
+		if ctx.Err() != nil {
+			_ = os.Remove(out)
+		}
+		return runErr
+	}
+	s.report(msg("Exporting range", "Aralık dışa aktarılıyor"), 1)
+	return nil
+}
+
+// ExportSourceRange asks where to save and writes the selected time range of
+// the imported source video or audio without running analysis. It returns an
+// empty string when the save dialog is cancelled.
+func (s *Service) ExportSourceRange(id string, start, end float64) (string, error) {
+	p, err := s.store.load(id)
+	if err != nil {
+		return "", err
+	}
+	from, to, trimmed, err := normalizeExportRange(p.wholeFile(), start, end)
+	if err != nil {
+		return "", err
+	}
+	tag := ""
+	if trimmed {
+		tag = rangeFileTag(from, to)
+	}
+	ext := ".wav"
+	if p.Preview != "" || p.Video != "" {
+		ext = ".mp4"
+	}
+	name := p.Name + tag + ext
+	out, err := application.Get().Dialog.SaveFile().SetFilename(unsafeName.Replace(name)).PromptForSingleSelection()
+	if err != nil || out == "" {
+		return "", err
+	}
+	ctx, done := s.beginExport()
+	defer done()
+	return out, s.exportSourceRange(ctx, id, from, to, out)
 }
 
 // ExportDub asks where to save and writes the dubbed video or audio. It

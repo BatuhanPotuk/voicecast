@@ -12,7 +12,7 @@ Dublaj sanatçıları için yerel çalışan masaüstü stüdyosu. Go, [Wails 3]
 
 ## Özellikler
 
-- **Aralık seçimi:** Videonun veya sesin yalnızca seçtiğiniz bölümünü analiz eder.
+- **Aralık seçimi:** Videonun veya sesin yalnızca seçtiğiniz bölümünü analiz eder ya da analiz etmeden doğrudan o aralığı indirip kaydeder.
 - **Ses ayrıştırma ve transkript:** Arka plan sesini ayırır, konuşmaları metne döker ve karakterleri otomatik gruplar.
 - **Aynı anda konuşanları ayırma:** Çakışan konuşmaları karakter kanallarına böler; tek bir karakteri videoyla senkron dinleyebilirsiniz.
 - **Manuel düzenleme:** Replik aralığı, metin ve karakter atamalarını düzenleyebilir, karakter ekleyip birleştirebilirsiniz.

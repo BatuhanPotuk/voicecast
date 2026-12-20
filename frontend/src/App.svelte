@@ -19,6 +19,7 @@
 
   let reanalyzing = $state(false);
   let repicking = $state(false); // "Aralığı değiştir" was pressed
+  let exportingRange = $state(false); // keeps RangePick mounted while exporting a range
   let range = $state<{ start: number; end: number } | null>(null); // the part the user confirmed
   let updateDismissed = $state(false);
   let pendingImport = $state<{ path: string; defaultName: string; name: string } | null>(null);
@@ -39,7 +40,7 @@
 
   const unanalyzed = $derived(!!app.project && !app.project.analyzed);
   // The picker comes before any analysis, and whenever the user asks for another part.
-  const picking = $derived(!!app.project && (repicking || (unanalyzed && !range)) && !app.busy);
+  const picking = $derived(!!app.project && (repicking || (unanalyzed && !range)) && (!app.busy || exportingRange));
   const inStudio = $derived(!!app.project?.analyzed && !reanalyzing && !picking);
   // The first launch must finish before the app can do anything useful.
   const installing = $derived(
@@ -138,6 +139,21 @@
     reanalyzing = false;
     repicking = false;
     range = null;
+  }
+
+  async function downloadRange(start: number, end: number) {
+    if (!app.project) return;
+    exportingRange = true;
+    try {
+      const path = await run(
+        t("Exporting range", "Aralık dışa aktarılıyor"),
+        () => Service.ExportSourceRange(app.project!.id, start, end),
+        true,
+      );
+      if (path) notify(`${t("Saved", "Kaydedildi")}: ${path}`);
+    } finally {
+      exportingRange = false;
+    }
   }
 
   async function chooseAutoUpdate(mode: "auto" | "notify" | "off") {
@@ -370,6 +386,7 @@
         range = { start, end };
         repicking = false;
       }}
+      ondownload={downloadRange}
       oncancel={reanalyzing || app.project.analyzed ? () => (repicking = false) : close}
     />
   {:else if !inStudio}
